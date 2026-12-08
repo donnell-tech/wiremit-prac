@@ -1,0 +1,27 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      # Compose reads these from .env in this folder.
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Scripts in this folder run once, in name order, when the volume is empty.
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+      # So the queries can run with: psql -f /db/queries.sql
+      - ./db:/db:ro
+    healthcheck:
+      # -h localhost matters: while the init scripts run, the server listens only on a
+      # Unix socket, so this check passes only once the schema and seed have loaded.
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "${DB_USER}", "-d", "${DB_NAME}"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db-data:
