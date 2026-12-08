@@ -8,4 +8,11 @@ The first version of a money-transfer service: customers send USD to recipients 
 
 ## Assumptions
 
+- Sample data lives in `db/seed.sql`. Docker loads it after `db/schema.sql` the first time the database volume is created.
+- Query (b) counts PAID transfers only, because that is money that actually moved. It dates them by `created_at`, as there is no `paid_at` column yet.
+- "This month" in query (b) starts at midnight on the 1st, Harare time (`Africa/Harare`).
+- Query (b) lists only customers who have at least one PAID transfer this month.
+- Query (c) counts a transfer of any status as "sent".
+- Customers have a name and a unique email; recipients have a name. Nothing else is needed yet.
+
 ## What I'd do next
