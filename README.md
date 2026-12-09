@@ -25,5 +25,7 @@ The first version of a money-transfer service: customers send USD to recipients 
 - `?status=` on `GET /customers/<id>/transfers` ignores case (`pending` works). Any other value, an empty one included, gives 400 with the same `Validation failed` body as a bad field in `POST /transfers`.
 - A bad `?status=` gives 400 even for an unknown customer: as in `POST /transfers`, input is checked before the database is queried.
 - `GET /customers/<id>/transfers` returns every matching transfer. There is no pagination yet.
+- In Docker the API connects to the database at `db:5432`: the compose service name, and Postgres's port inside Docker. `DB_HOST` and `DB_PORT` in `.env` are only for running the app and the tests on your own machine.
+- gunicorn runs with its default of one worker process, which is enough for a first version.
 
 ## What I'd do next

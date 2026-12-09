@@ -1,0 +1,9 @@
+# Files Docker never receives when it builds the image.
+# The Dockerfile copies only requirements.txt and app/, but this list still keeps
+# .env (your passwords) out if that ever changes, and keeps the build fast.
+.env
+.git
+.venv
+**/__pycache__
+.pytest_cache
+tests

@@ -23,5 +23,22 @@ services:
       timeout: 5s
       retries: 30
 
+  api:
+    build: .
+    environment:
+      # Inside Docker the API reaches the database by its service name, on Postgres's
+      # own port. DB_HOST and DB_PORT in .env are for running on your machine.
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+    depends_on:
+      # Start the API only once the database is healthy: schema and seed loaded.
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
 volumes:
   db-data:
