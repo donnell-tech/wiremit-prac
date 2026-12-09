@@ -21,5 +21,6 @@ The first version of a money-transfer service: customers send USD to recipients 
 - An invalid `POST /transfers` body gets a single 400 that lists every bad field in `details`, so a client can fix them all at once.
 - An unknown customer or recipient in the body gives 400, not 404: the URL `/transfers` exists, and what's wrong is the data sent to it.
 - A recipient saved by a different customer gets the same 400 as one that doesn't exist, so the API never reveals other customers' recipients.
+- Cancelling a transfer that is already CANCELLED gives 409, the same as PAID or FAILED, and the message names its current status.
 
 ## What I'd do next

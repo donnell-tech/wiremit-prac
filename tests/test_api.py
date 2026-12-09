@@ -60,6 +60,22 @@ def add_recipient(db, customer_id):
     return row[0]
 
 
+def add_transfer(db, customer_id, recipient_id, status):
+    """Insert a USD 100.00 transfer (fee 3.00) with the given status and return its id.
+
+    The API only creates PENDING transfers, so this is how a test gets a PAID or FAILED one.
+    """
+    row = db.execute(
+        """
+        INSERT INTO transfers (customer_id, recipient_id, amount, fee, total, status)
+        VALUES (%s, %s, 100.00, 3.00, 103.00, %s)
+        RETURNING id
+        """,
+        (customer_id, recipient_id, status),
+    ).fetchone()
+    return row[0]
+
+
 # POST /transfers and GET /transfers/<id>: the happy path.
 
 
@@ -217,6 +233,63 @@ def test_another_customers_recipient_gives_400(client, db):
 
 def test_get_missing_transfer_gives_json_404(client):
     response = client.get("/transfers/999999")
+
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "Transfer 999999 not found"}
+
+
+# PATCH /transfers/<id>/cancel
+
+
+def test_cancel_pending_transfer(client, db):
+    customer_id = add_customer(db, "sender@example.com")
+    recipient_id = add_recipient(db, customer_id)
+    created = client.post(
+        "/transfers", json={"customerId": customer_id, "recipientId": recipient_id, "amount": 100}
+    ).get_json()
+
+    response = client.patch(f"/transfers/{created['id']}/cancel")
+
+    assert response.status_code == 200
+    # The same transfer as before, with only its status changed.
+    assert response.get_json() == {**created, "status": "CANCELLED"}
+    # The change was saved, not just reported.
+    assert client.get(f"/transfers/{created['id']}").get_json()["status"] == "CANCELLED"
+
+
+def test_cancel_twice_gives_409(client, db):
+    customer_id = add_customer(db, "sender@example.com")
+    recipient_id = add_recipient(db, customer_id)
+    transfer_id = add_transfer(db, customer_id, recipient_id, "PENDING")
+    first = client.patch(f"/transfers/{transfer_id}/cancel")
+    assert first.status_code == 200
+
+    response = client.patch(f"/transfers/{transfer_id}/cancel")
+
+    assert response.status_code == 409
+    assert response.get_json() == {
+        "error": f"Transfer {transfer_id} is CANCELLED; only PENDING transfers can be cancelled"
+    }
+
+
+@pytest.mark.parametrize("status", ["PAID", "FAILED"])
+def test_cancel_transfer_that_is_not_pending_gives_409(client, db, status):
+    customer_id = add_customer(db, "sender@example.com")
+    recipient_id = add_recipient(db, customer_id)
+    transfer_id = add_transfer(db, customer_id, recipient_id, status)
+
+    response = client.patch(f"/transfers/{transfer_id}/cancel")
+
+    assert response.status_code == 409
+    assert response.get_json() == {
+        "error": f"Transfer {transfer_id} is {status}; only PENDING transfers can be cancelled"
+    }
+    # A refused cancel changes nothing.
+    assert client.get(f"/transfers/{transfer_id}").get_json()["status"] == status
+
+
+def test_cancel_missing_transfer_gives_404(client):
+    response = client.patch("/transfers/999999/cancel")
 
     assert response.status_code == 404
     assert response.get_json() == {"error": "Transfer 999999 not found"}

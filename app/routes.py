@@ -78,6 +78,37 @@ def get_transfer(transfer_id):
     return transfer_to_json(transfer)
 
 
+@bp.patch("/transfers/<int:transfer_id>/cancel")
+def cancel_transfer(transfer_id):
+    with get_connection() as conn:
+        # One statement both checks the status and changes it. With a SELECT first,
+        # the transfer could be paid, or cancelled by another request, between our
+        # check and our UPDATE. Here Postgres locks the row while it updates it, so
+        # of two requests at once, only one can find the transfer still PENDING.
+        transfer = conn.execute(
+            """
+            UPDATE transfers SET status = 'CANCELLED'
+            WHERE id = %s AND status = 'PENDING'
+            RETURNING *
+            """,
+            (transfer_id,),
+        ).fetchone()
+
+        if transfer is None:
+            # No row changed, so the transfer is missing or not PENDING. Look it up to say which.
+            existing = conn.execute(
+                "SELECT status FROM transfers WHERE id = %s", (transfer_id,)
+            ).fetchone()
+            if existing is None:
+                return {"error": f"Transfer {transfer_id} not found"}, 404
+            status = existing["status"]
+            message = f"Transfer {transfer_id} is {status}; only PENDING transfers can be cancelled"
+            return {"error": message}, 409
+
+    # Answer only after the with block has committed the UPDATE.
+    return transfer_to_json(transfer)
+
+
 def transfer_to_json(row):
     """Turn a row of the transfers table into the transfer object the API returns."""
     return {
