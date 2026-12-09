@@ -14,5 +14,6 @@ The first version of a money-transfer service: customers send USD to recipients 
 - Query (b) lists only customers who have at least one PAID transfer this month.
 - Query (c) counts a transfer of any status as "sent".
 - Customers have a name and a unique email; recipients have a name. Nothing else is needed yet.
+- The fee is rounded to the cent half-up (2.505 becomes 2.51), then raised to USD 2.00 if it is lower.
 
 ## What I'd do next
