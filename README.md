@@ -15,5 +15,7 @@ The first version of a money-transfer service: customers send USD to recipients 
 - Query (c) counts a transfer of any status as "sent".
 - Customers have a name and a unique email; recipients have a name. Nothing else is needed yet.
 - The fee is rounded to the cent half-up (2.505 becomes 2.51), then raised to USD 2.00 if it is lower.
+- When the database can't be reached, every endpoint answers 503 with the body `/health` uses: `{"status": "error", "error": "Database unreachable"}`.
+- All five `DB_*` variables are required: the app refuses to start if one is missing, rather than guess a default.
 
 ## What I'd do next
