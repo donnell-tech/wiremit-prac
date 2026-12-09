@@ -3,7 +3,7 @@ from psycopg.errors import ForeignKeyViolation
 
 from app.db import get_connection
 from app.fees import calculate_fee
-from app.validation import validate_new_transfer
+from app.validation import parse_status, validate_new_transfer
 
 bp = Blueprint("routes", __name__)
 
@@ -107,6 +107,50 @@ def cancel_transfer(transfer_id):
 
     # Answer only after the with block has committed the UPDATE.
     return transfer_to_json(transfer)
+
+
+@bp.get("/customers/<int:customer_id>/transfers")
+def list_customer_transfers(customer_id):
+    # ?status= is optional; None means "every status". Like the body of POST /transfers,
+    # it is checked before the database is touched.
+    status = None
+    if "status" in request.args:
+        status, error = parse_status(request.args["status"])
+        if error:
+            return {"error": "Validation failed", "details": {"status": error}}, 400
+
+    with get_connection() as conn:
+        # Without this check, an unknown customer would get 200 and an empty list,
+        # the same answer as a real customer who hasn't sent anything yet.
+        customer = conn.execute(
+            "SELECT id FROM customers WHERE id = %s", (customer_id,)
+        ).fetchone()
+        if customer is None:
+            return {"error": f"Customer {customer_id} not found"}, 404
+
+        # Two complete queries, one per case, so each reads exactly as Postgres runs it.
+        # id DESC breaks ties: rows inserted in one transaction share created_at,
+        # because now() is the time the transaction started.
+        if status is None:
+            rows = conn.execute(
+                """
+                SELECT * FROM transfers
+                WHERE customer_id = %s
+                ORDER BY created_at DESC, id DESC
+                """,
+                (customer_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT * FROM transfers
+                WHERE customer_id = %s AND status = %s
+                ORDER BY created_at DESC, id DESC
+                """,
+                (customer_id, status),
+            ).fetchall()
+
+    return {"transfers": [transfer_to_json(row) for row in rows]}
 
 
 def transfer_to_json(row):

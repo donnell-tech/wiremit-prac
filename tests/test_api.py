@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -60,18 +60,21 @@ def add_recipient(db, customer_id):
     return row[0]
 
 
-def add_transfer(db, customer_id, recipient_id, status):
+def add_transfer(db, customer_id, recipient_id, status, created_at=None):
     """Insert a USD 100.00 transfer (fee 3.00) with the given status and return its id.
 
     The API only creates PENDING transfers, so this is how a test gets a PAID or FAILED one.
+    `created_at` is now unless a test passes a time, to control the order of a list.
     """
+    if created_at is None:
+        created_at = datetime.now(timezone.utc)
     row = db.execute(
         """
-        INSERT INTO transfers (customer_id, recipient_id, amount, fee, total, status)
-        VALUES (%s, %s, 100.00, 3.00, 103.00, %s)
+        INSERT INTO transfers (customer_id, recipient_id, amount, fee, total, status, created_at)
+        VALUES (%s, %s, 100.00, 3.00, 103.00, %s, %s)
         RETURNING id
         """,
-        (customer_id, recipient_id, status),
+        (customer_id, recipient_id, status, created_at),
     ).fetchone()
     return row[0]
 
@@ -293,3 +296,82 @@ def test_cancel_missing_transfer_gives_404(client):
 
     assert response.status_code == 404
     assert response.get_json() == {"error": "Transfer 999999 not found"}
+
+
+# GET /customers/<id>/transfers
+
+
+def test_list_customer_transfers_newest_first(client, db):
+    customer_id = add_customer(db, "sender@example.com")
+    recipient_id = add_recipient(db, customer_id)
+    noon = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    # Inserted out of time order, so neither id order matches the expected order.
+    middle_id = add_transfer(db, customer_id, recipient_id, "PAID", noon - timedelta(hours=1))
+    newest_id = add_transfer(db, customer_id, recipient_id, "PENDING", noon)
+    oldest_id = add_transfer(db, customer_id, recipient_id, "FAILED", noon - timedelta(hours=2))
+
+    response = client.get(f"/customers/{customer_id}/transfers")
+
+    assert response.status_code == 200
+    transfers = response.get_json()["transfers"]
+    assert [t["id"] for t in transfers] == [newest_id, middle_id, oldest_id]
+    # Each item is the same transfer object that GET /transfers/<id> returns.
+    assert transfers[0] == client.get(f"/transfers/{newest_id}").get_json()
+
+
+def test_transfers_with_the_same_created_at_list_the_higher_id_first(client, db):
+    customer_id = add_customer(db, "sender@example.com")
+    recipient_id = add_recipient(db, customer_id)
+    same_time = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    first_id = add_transfer(db, customer_id, recipient_id, "PENDING", same_time)
+    second_id = add_transfer(db, customer_id, recipient_id, "PENDING", same_time)
+
+    response = client.get(f"/customers/{customer_id}/transfers")
+
+    assert [t["id"] for t in response.get_json()["transfers"]] == [second_id, first_id]
+
+
+@pytest.mark.parametrize("status", ["PENDING", "pending"])
+def test_list_customer_transfers_by_status(client, db, status):
+    customer_id = add_customer(db, "sender@example.com")
+    recipient_id = add_recipient(db, customer_id)
+    pending_id = add_transfer(db, customer_id, recipient_id, "PENDING")
+    add_transfer(db, customer_id, recipient_id, "PAID")
+    add_transfer(db, customer_id, recipient_id, "CANCELLED")
+
+    response = client.get(f"/customers/{customer_id}/transfers?status={status}")
+
+    assert response.status_code == 200
+    assert [t["id"] for t in response.get_json()["transfers"]] == [pending_id]
+
+
+@pytest.mark.parametrize("status", ["DONE", ""], ids=["unknown status", "empty"])
+def test_list_with_invalid_status_gives_400(client, status):
+    # The status is checked before the customer is looked up, so customer 1 doesn't need to exist.
+    response = client.get(f"/customers/1/transfers?status={status}")
+
+    assert response.status_code == 400
+    assert response.get_json() == {
+        "error": "Validation failed",
+        "details": {"status": "must be one of PENDING, PAID, FAILED, CANCELLED"},
+    }
+
+
+def test_list_for_unknown_customer_gives_404(client):
+    response = client.get("/customers/999999/transfers")
+
+    assert response.status_code == 404
+    assert response.get_json() == {"error": "Customer 999999 not found"}
+
+
+def test_customer_with_no_transfers_gets_an_empty_list(client, db):
+    customer_id = add_customer(db, "new.customer@example.com")
+    # Someone else's transfer, which must not appear in this customer's list.
+    other_customer_id = add_customer(db, "someone.else@example.com")
+    other_recipient_id = add_recipient(db, other_customer_id)
+    add_transfer(db, other_customer_id, other_recipient_id, "PENDING")
+
+    response = client.get(f"/customers/{customer_id}/transfers")
+
+    assert response.status_code == 200
+    assert response.get_json() == {"transfers": []}

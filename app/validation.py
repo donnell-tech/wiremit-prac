@@ -2,6 +2,8 @@ from decimal import Decimal, InvalidOperation
 
 MIN_AMOUNT = Decimal("10.00")
 MAX_AMOUNT = Decimal("1000.00")
+# The same four values as the CHECK constraint on transfers.status in db/schema.sql.
+STATUSES = ("PENDING", "PAID", "FAILED", "CANCELLED")
 
 
 def validate_new_transfer(body):
@@ -67,3 +69,14 @@ def parse_amount(value):
     if amount < MIN_AMOUNT or amount > MAX_AMOUNT:
         return None, "must be between 10.00 and 1000.00"
     return amount, None
+
+
+def parse_status(value):
+    """Turn the ?status= filter into one of the four statuses, ignoring case.
+
+    Returns (status, None) if it is valid, otherwise (None, an error message).
+    """
+    status = value.upper()
+    if status not in STATUSES:
+        return None, "must be one of " + ", ".join(STATUSES)
+    return status, None
