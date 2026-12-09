@@ -61,3 +61,14 @@ def client(database_name):
         conn.execute("TRUNCATE transfers, recipients, customers RESTART IDENTITY")
     app = create_app({"TESTING": True, "DB_NAME": database_name})
     return app.test_client()
+
+
+@pytest.fixture
+def db(database_name):
+    """A connection to the test database, so a test can insert the rows it needs.
+
+    It is autocommit, so each insert is visible to the app straight away. Tests
+    use it together with `client`, which empties the tables first.
+    """
+    with connect(database_name) as conn:
+        yield conn

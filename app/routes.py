@@ -1,6 +1,9 @@
-from flask import Blueprint
+from flask import Blueprint, request
+from psycopg.errors import ForeignKeyViolation
 
 from app.db import get_connection
+from app.fees import calculate_fee
+from app.validation import validate_new_transfer
 
 bp = Blueprint("routes", __name__)
 
@@ -12,3 +15,80 @@ def health():
     with get_connection() as conn:
         conn.execute("SELECT 1")
     return {"status": "ok"}
+
+
+@bp.post("/transfers")
+def create_transfer():
+    # silent=True: a missing or malformed body gives None, instead of Flask's own 415 or HTML 400.
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return {"error": "Request body must be a JSON object"}, 400
+
+    values, errors = validate_new_transfer(body)
+    if errors:
+        return {"error": "Validation failed", "details": errors}, 400
+
+    customer_id = values["customer_id"]
+    recipient_id = values["recipient_id"]
+    amount = values["amount"]
+    fee = calculate_fee(amount)
+    total = amount + fee
+
+    with get_connection() as conn:
+        customer = conn.execute(
+            "SELECT id FROM customers WHERE id = %s", (customer_id,)
+        ).fetchone()
+        if customer is None:
+            return {"error": f"Customer {customer_id} does not exist"}, 400
+
+        # Search only this customer's own recipients. Someone else's recipient gets
+        # the same answer as one that doesn't exist, so we reveal nothing about it.
+        recipient = conn.execute(
+            "SELECT id FROM recipients WHERE id = %s AND customer_id = %s",
+            (recipient_id, customer_id),
+        ).fetchone()
+        if recipient is None:
+            return {"error": f"Recipient {recipient_id} not found for customer {customer_id}"}, 400
+
+        try:
+            transfer = conn.execute(
+                """
+                INSERT INTO transfers (customer_id, recipient_id, amount, fee, total, status)
+                VALUES (%s, %s, %s, %s, %s, 'PENDING')
+                RETURNING *
+                """,
+                (customer_id, recipient_id, amount, fee, total),
+            ).fetchone()
+        except ForeignKeyViolation:
+            # A race: the recipient was deleted between the check above and this insert.
+            # A customer can't be deleted while it has recipients, so this message fits both.
+            return {"error": f"Recipient {recipient_id} not found for customer {customer_id}"}, 400
+
+    return transfer_to_json(transfer), 201
+
+
+@bp.get("/transfers/<int:transfer_id>")
+def get_transfer(transfer_id):
+    with get_connection() as conn:
+        transfer = conn.execute(
+            "SELECT * FROM transfers WHERE id = %s", (transfer_id,)
+        ).fetchone()
+    if transfer is None:
+        return {"error": f"Transfer {transfer_id} not found"}, 404
+    return transfer_to_json(transfer)
+
+
+def transfer_to_json(row):
+    """Turn a row of the transfers table into the transfer object the API returns."""
+    return {
+        "id": row["id"],
+        "customerId": row["customer_id"],
+        "recipientId": row["recipient_id"],
+        # Money goes out as strings with 2 decimals ("103.00"), never as floats.
+        "amount": str(row["amount"]),
+        "fee": str(row["fee"]),
+        "total": str(row["total"]),
+        "status": row["status"],
+        # Flask would write a datetime as an HTTP date ("Wed, 09 Dec 2026 ..."), not ISO 8601.
+        "createdAt": row["created_at"].isoformat(),
+    }

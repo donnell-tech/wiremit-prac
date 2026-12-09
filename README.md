@@ -17,5 +17,9 @@ The first version of a money-transfer service: customers send USD to recipients 
 - The fee is rounded to the cent half-up (2.505 becomes 2.51), then raised to USD 2.00 if it is lower.
 - When the database can't be reached, every endpoint answers 503 with the body `/health` uses: `{"status": "error", "error": "Database unreachable"}`.
 - All five `DB_*` variables are required: the app refuses to start if one is missing, rather than guess a default.
+- `amount` can be a JSON number (`100.5`) or a numeric string (`"100.50"`), with at most 2 decimal places. `customerId` and `recipientId` must be JSON integers: `"1"` and `true` are rejected.
+- An invalid `POST /transfers` body gets a single 400 that lists every bad field in `details`, so a client can fix them all at once.
+- An unknown customer or recipient in the body gives 400, not 404: the URL `/transfers` exists, and what's wrong is the data sent to it.
+- A recipient saved by a different customer gets the same 400 as one that doesn't exist, so the API never reveals other customers' recipients.
 
 ## What I'd do next
