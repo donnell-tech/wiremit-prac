@@ -27,5 +27,6 @@ The first version of a money-transfer service: customers send USD to recipients 
 - `GET /customers/<id>/transfers` returns every matching transfer. There is no pagination yet.
 - In Docker the API connects to the database at `db:5432`: the compose service name, and Postgres's port inside Docker. `DB_HOST` and `DB_PORT` in `.env` are only for running the app and the tests on your own machine.
 - gunicorn runs with its default of one worker process, which is enough for a first version.
+- The CI database credentials are written in the workflow file, not stored as GitHub secrets: that database exists only while the job runs, so they protect nothing.
 
 ## What I'd do next

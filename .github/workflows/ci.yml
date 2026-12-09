@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# The workflow only reads the code. It needs no other access to the repository.
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # A fresh Postgres 16 for every run. The tests create wiremit_test in it and load
+    # db/schema.sql themselves (tests/conftest.py).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Throwaway values: this database exists only while the job runs.
+          POSTGRES_DB: wiremit
+          POSTGRES_USER: wiremit
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        # The steps start only once this check passes. -h localhost, as in
+        # docker-compose.yml: it fails until Postgres has finished its first-run setup.
+        options: >-
+          --health-cmd "pg_isready -h localhost -U wiremit -d wiremit"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+
+    # There is no .env in CI, so the tests read these instead. They must match the
+    # service above.
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: wiremit
+      DB_USER: wiremit
+      DB_PASSWORD: ci-only-password
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Run tests
+        run: pytest
+
+  # Builds and starts the whole Docker setup the way the README tells a new user to,
+  # on a clean machine, and checks the API can reach its database.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create .env from the example
+        run: cp .env.example .env
+
+      - name: Build and start the database and the API
+        # --wait returns once the db healthcheck passes and the api container is running.
+        run: docker compose up -d --build --wait
+
+      - name: Check /health
+        # The api container can be running a moment before gunicorn listens, so retry.
+        # --fail turns any error status, 503 included, into a failed step.
+        run: curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused http://localhost:8000/health
+
+      - name: Show the container logs
+        if: failure()
+        run: docker compose logs
