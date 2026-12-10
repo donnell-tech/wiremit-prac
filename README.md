@@ -30,7 +30,7 @@ docker compose up -d --build --wait
 curl http://localhost:8000/health
 ```
 
-The last command prints `{"status":"ok"}`. In Windows PowerShell, type `curl.exe`: plain `curl` is another name for `Invoke-WebRequest`. If port 5432 is already in use, set `DB_PORT=5433` in `.env` and run `docker compose up -d --build --wait` again. `docker compose down` stops everything and keeps the data.
+The last command prints `{"status":"ok"}`. In Windows PowerShell, type `curl.exe`: plain `curl` is another name for `Invoke-WebRequest`. If PostgreSQL is also installed on your machine, set `DB_PORT=5433` in `.env` before starting. Otherwise the API in Docker still works, but the tests connect to your own PostgreSQL instead and fail with "password authentication failed".
 
 ## API
 
@@ -66,11 +66,11 @@ With fresh sample data, (a) lists transfers 7 and 9, (b) customers 1, 2 and 3, a
 
 ## Running tests
 
-The tests need Python 3.12 or newer and the Docker database from the quick start, which they find through `.env`. With a newer Python, use its version (`py -3.14`); on macOS or Linux, use `python3.12 -m venv .venv` and `.venv/bin/python`.
+The tests need Python 3.12 or newer and the Docker database from the quick start, which they find through `.env`. On macOS or Linux, use `python3 -m venv .venv` and `.venv/bin/python`.
 
 ```powershell
 # PowerShell
-py -3.12 -m venv .venv
+py -3 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements-dev.txt
 docker compose up -d --wait db
 .venv\Scripts\python -m pytest
@@ -78,7 +78,7 @@ docker compose up -d --wait db
 
 ```bash
 # Git Bash
-py -3.12 -m venv .venv
+py -3 -m venv .venv
 .venv/Scripts/python -m pip install -r requirements-dev.txt
 docker compose up -d --wait db
 .venv/Scripts/python -m pytest
@@ -113,9 +113,9 @@ docker compose up -d --wait db
 
 The database itself makes sure a customer can only send money to their own recipients. The `transfers` table has one foreign key on `recipient_id` and `customer_id` together, pointing at the same pair in `recipients`. The API checks this too, but if a bug or a race ever got past the API, the database would still refuse the transfer. In a payments system, I want the most important rules enforced where the money records live.
 
-Everything the brief asked for is done. With more time, I would add:
-
 ## What I'd do next
+
+Everything the brief asked for is done. With more time, I would add:
 
 - Idempotency keys on `POST /transfers`, so a client that retries after a timeout can't create the same transfer twice.
 - Rules for moving a transfer from PENDING to PAID or FAILED, with a history of every status change.
@@ -126,8 +126,8 @@ Everything the brief asked for is done. With more time, I would add:
 
 ## Time spent
 
-About five and half hours on the practical itself: planning, coding, reviewing and testing. Separately, about six hours went on installing WSL and Docker on my laptop for the first time, including slow image downloads.
+About five and a half hours on the practical itself: planning, coding, reviewing and testing. Separately, about six hours went on installing WSL and Docker on my laptop for the first time, including slow image downloads.
 
 ## How I used AI
 
-I planned the work in small steps with Claude, then used Claude Code to draft each step: assisting me to code, the tests and the first draft of this README. I read every change, ran the tests and checks myself, and reviewed each step before it was committed. I can explain how every part works.
+I planned the work in small steps with Claude, then used Claude Code to help draft each step: the code, the tests and the first draft of this README. I read every change, ran the tests and checks myself, and reviewed each step before it was committed. I can explain how every part works.
